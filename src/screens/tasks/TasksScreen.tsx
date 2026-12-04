@@ -22,6 +22,7 @@ import type { CareRecipient, Task, User } from '../../types/models';
 import { AidAmiTheme, px } from '../../theme/AidAmiTheme';
 import {
   AudioMemoControl,
+  careRecipientDisplayName,
   dayKey,
   formatDayHeading,
   formatTimeFr,
@@ -171,7 +172,7 @@ export function TasksScreen() {
         title="Tâches"
         subtitle={
           recipient
-            ? `Agenda & routines pour ${recipient.first_name}`
+            ? `Agenda & routines pour ${careRecipientDisplayName(recipient)}`
             : 'Agenda & routines quotidiennes'
         }
       />

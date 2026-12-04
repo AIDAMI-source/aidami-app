@@ -24,6 +24,7 @@ import type {
 } from '../../types/models';
 import { AidAmiTheme, px } from '../../theme/AidAmiTheme';
 import {
+  careRecipientDisplayName,
   dayKey,
   formatDayGroupShort,
   formatTimeFr,
@@ -174,7 +175,7 @@ export function BehaviorLogsScreen() {
           title="Comportements"
           subtitle={
             recipient
-              ? `Suivi des surcharges pour ${recipient.first_name}`
+              ? `Suivi des surcharges pour ${careRecipientDisplayName(recipient)}`
               : 'Suivi des surcharges & crises'
           }
         />

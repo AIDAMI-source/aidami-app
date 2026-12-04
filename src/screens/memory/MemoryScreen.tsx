@@ -22,6 +22,7 @@ import { AidAmiTheme, px } from '../../theme/AidAmiTheme';
 import {
   AudioMemoControl,
   Avatar,
+  careRecipientDisplayName,
   ProfileGuidanceBanner,
   ScreenHeader,
 } from '../../ui';
@@ -107,7 +108,7 @@ export function MemoryScreen() {
         title="Mémoire"
         subtitle={
           recipient
-            ? `Trombinoscope pour ${recipient.first_name}`
+            ? `Trombinoscope pour ${careRecipientDisplayName(recipient)}`
             : 'Trombinoscope des proches'
         }
       />

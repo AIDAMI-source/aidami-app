@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,17 +13,28 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  canInviteCaregivers,
+  canManageCareRecipients,
+  createCareRecipient,
   createUser,
+  deleteCareRecipient,
   getAppSession,
+  getRecentCareRecipientIds,
   setActiveCareRecipientId,
   updateCareRecipient,
   listUsersByHousehold,
 } from '../../db';
 import { PROFILE_TYPE_LABELS, profileSectionTint } from '../../profile';
-import type { CareRecipient, Household, ProfileType, User } from '../../types/models';
+import type {
+  CareRecipient,
+  Household,
+  ProfileType,
+  User,
+} from '../../types/models';
 import { AidAmiTheme, px } from '../../theme/AidAmiTheme';
 import {
   Avatar,
+  careRecipientDisplayName,
   CareRecipientSelector,
   ProfileTypePicker,
   ScreenHeader,
@@ -35,21 +47,45 @@ const ROLE_LABEL: Record<string, string> = {
   aesh: 'AESH',
 };
 
+type RecipientFormState = {
+  firstName: string;
+  lastName: string;
+  profileType: ProfileType;
+  notes: string;
+};
+
+const EMPTY_FORM: RecipientFormState = {
+  firstName: '',
+  lastName: '',
+  profileType: 'MIXED',
+  notes: '',
+};
+
 export function HouseholdScreen() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [household, setHousehold] = useState<Household | null>(null);
+  const [activeUser, setActiveUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [recipients, setRecipients] = useState<CareRecipient[]>([]);
   const [activeRecipient, setActiveRecipient] = useState<CareRecipient | null>(
     null,
   );
+  const [recentIds, setRecentIds] = useState<string[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [saving, setSaving] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [recipientFormMode, setRecipientFormMode] = useState<
+    'closed' | 'create' | 'edit'
+  >('closed');
+  const [recipientForm, setRecipientForm] =
+    useState<RecipientFormState>(EMPTY_FORM);
+
+  const canManageRecipients = canManageCareRecipients(activeUser);
+  const canInvite = canInviteCaregivers(activeUser);
 
   const load = useCallback(async () => {
     try {
@@ -57,9 +93,11 @@ export function HouseholdScreen() {
       const session = await getAppSession();
       const list = await listUsersByHousehold(session.household.id);
       setHousehold(session.household);
+      setActiveUser(session.activeUser);
       setUsers(list);
       setRecipients(session.careRecipients);
       setActiveRecipient(session.careRecipient);
+      setRecentIds(getRecentCareRecipientIds());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -77,10 +115,68 @@ export function HouseholdScreen() {
   const onSelectRecipient = (recipient: CareRecipient) => {
     setActiveCareRecipientId(recipient.id);
     setActiveRecipient(recipient);
+    setRecentIds(getRecentCareRecipientIds());
+    setRecipientFormMode('closed');
+  };
+
+  const openCreateRecipient = () => {
+    setRecipientForm(EMPTY_FORM);
+    setRecipientFormMode('create');
+  };
+
+  const openEditRecipient = () => {
+    if (!activeRecipient) return;
+    setRecipientForm({
+      firstName: activeRecipient.first_name,
+      lastName: activeRecipient.last_name ?? '',
+      profileType: activeRecipient.profile_type,
+      notes: activeRecipient.notes ?? '',
+    });
+    setRecipientFormMode('edit');
+  };
+
+  const onSaveRecipientForm = async () => {
+    if (!household || !recipientForm.firstName.trim() || saving) return;
+    if (!canManageRecipients) {
+      setError('Seul l’aidant principal peut gérer les proches.');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (recipientFormMode === 'create') {
+        const created = await createCareRecipient({
+          household_id: household.id,
+          first_name: recipientForm.firstName,
+          last_name: recipientForm.lastName,
+          profile_type: recipientForm.profileType,
+          notes: recipientForm.notes.trim() || null,
+        });
+        setActiveCareRecipientId(created.id);
+      } else if (recipientFormMode === 'edit' && activeRecipient) {
+        await updateCareRecipient(activeRecipient.id, {
+          first_name: recipientForm.firstName,
+          last_name: recipientForm.lastName,
+          profile_type: recipientForm.profileType,
+          notes: recipientForm.notes.trim() || null,
+        });
+      }
+      setRecipientFormMode('closed');
+      setRecipientForm(EMPTY_FORM);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const onChangeProfileType = async (type: ProfileType) => {
-    if (!activeRecipient || savingProfile || type === activeRecipient.profile_type) {
+    if (
+      !activeRecipient ||
+      !canManageRecipients ||
+      savingProfile ||
+      type === activeRecipient.profile_type
+    ) {
       return;
     }
     setSavingProfile(true);
@@ -102,8 +198,49 @@ export function HouseholdScreen() {
     }
   };
 
+  const confirmArchiveRecipient = () => {
+    if (!activeRecipient || !canManageRecipients) return;
+    const label = careRecipientDisplayName(activeRecipient);
+    Alert.alert(
+      'Archiver ce proche ?',
+      `${label} ne sera plus proposé dans le sélecteur. Les données liées restent en local.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Archiver',
+          style: 'destructive',
+          onPress: () => void onArchiveRecipient(),
+        },
+      ],
+    );
+  };
+
+  const onArchiveRecipient = async () => {
+    if (!activeRecipient || !canManageRecipients || saving) return;
+    setSaving(true);
+    try {
+      const archivedId = activeRecipient.id;
+      await deleteCareRecipient(archivedId);
+      const next =
+        recipients.find((row) => row.id !== archivedId) ?? null;
+      if (next) {
+        setActiveCareRecipientId(next.id);
+      }
+      setRecipientFormMode('closed');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const onAddCaregiver = async () => {
     if (!household || !name.trim() || !email.trim() || saving) return;
+    if (!canInvite) {
+      setError('Seul l’aidant principal peut inviter un aidant.');
+      return;
+    }
     setSaving(true);
     try {
       await createUser({
@@ -138,7 +275,7 @@ export function HouseholdScreen() {
     >
       <ScreenHeader
         title="Foyer"
-        subtitle="Gérez les aidants, le proche et son profil"
+        subtitle="Gérez les aidants, les proches et leurs profils"
       />
 
       {loading ? (
@@ -147,7 +284,7 @@ export function HouseholdScreen() {
         <Text style={styles.error}>{error}</Text>
       ) : household ? (
         <>
-          <SectionHeader title="Proche accompagné" count={recipients.length} />
+          <SectionHeader title="Proches accompagnés" count={recipients.length} />
           <View
             style={[
               styles.profileCard,
@@ -168,12 +305,14 @@ export function HouseholdScreen() {
                   recipients={recipients}
                   activeId={activeRecipient?.id ?? ''}
                   onSelect={onSelectRecipient}
-                  disabled={savingProfile}
+                  disabled={savingProfile || saving}
+                  recentIds={recentIds}
                 />
                 {activeRecipient ? (
                   <View style={styles.typeBlock}>
                     <Text style={styles.typeTitle}>
-                      Type de profil — {activeRecipient.first_name}
+                      Type de profil —{' '}
+                      {careRecipientDisplayName(activeRecipient)}
                     </Text>
                     <Text style={styles.typeMeta}>
                       Actuel :{' '}
@@ -182,11 +321,148 @@ export function HouseholdScreen() {
                     <ProfileTypePicker
                       selected={activeRecipient.profile_type}
                       onSelect={(type) => void onChangeProfileType(type)}
-                      disabled={savingProfile}
+                      disabled={savingProfile || !canManageRecipients}
                     />
+                    {!canManageRecipients ? (
+                      <Text style={styles.roleHint}>
+                        Seul l’aidant principal peut modifier le profil.
+                      </Text>
+                    ) : null}
                   </View>
                 ) : null}
               </>
+            )}
+
+            {canManageRecipients ? (
+              <View style={styles.recipientActions}>
+                {recipientFormMode === 'closed' ? (
+                  <>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.secondaryAction,
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={openCreateRecipient}
+                      accessibilityRole="button"
+                      accessibilityLabel="Ajouter un proche"
+                    >
+                      <Text style={styles.secondaryActionLabel}>
+                        + Ajouter un proche
+                      </Text>
+                    </Pressable>
+                    {activeRecipient ? (
+                      <>
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.secondaryAction,
+                            pressed && styles.pressed,
+                          ]}
+                          onPress={openEditRecipient}
+                          accessibilityRole="button"
+                          accessibilityLabel="Modifier le proche actif"
+                        >
+                          <Text style={styles.secondaryActionLabel}>
+                            Modifier
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.dangerAction,
+                            pressed && styles.pressed,
+                          ]}
+                          onPress={confirmArchiveRecipient}
+                          accessibilityRole="button"
+                          accessibilityLabel="Archiver le proche actif"
+                        >
+                          <Text style={styles.dangerActionLabel}>Archiver</Text>
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  <View style={styles.formCardInner}>
+                    <Text style={styles.formTitle}>
+                      {recipientFormMode === 'create'
+                        ? 'Nouveau proche'
+                        : 'Modifier le proche'}
+                    </Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Prénom"
+                      placeholderTextColor={AidAmiTheme.colors.textMuted}
+                      value={recipientForm.firstName}
+                      onChangeText={(firstName) =>
+                        setRecipientForm((prev) => ({ ...prev, firstName }))
+                      }
+                      accessibilityLabel="Prénom du proche"
+                    />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Nom (optionnel)"
+                      placeholderTextColor={AidAmiTheme.colors.textMuted}
+                      value={recipientForm.lastName}
+                      onChangeText={(lastName) =>
+                        setRecipientForm((prev) => ({ ...prev, lastName }))
+                      }
+                      accessibilityLabel="Nom du proche"
+                    />
+                    <Text style={styles.formLabel}>Type de profil</Text>
+                    <ProfileTypePicker
+                      selected={recipientForm.profileType}
+                      onSelect={(profileType) =>
+                        setRecipientForm((prev) => ({ ...prev, profileType }))
+                      }
+                      disabled={saving}
+                      showHint={false}
+                    />
+                    <TextInput
+                      style={[styles.input, styles.notesInput]}
+                      placeholder="Notes (optionnel)"
+                      placeholderTextColor={AidAmiTheme.colors.textMuted}
+                      value={recipientForm.notes}
+                      onChangeText={(notes) =>
+                        setRecipientForm((prev) => ({ ...prev, notes }))
+                      }
+                      multiline
+                      accessibilityLabel="Notes sur le proche"
+                    />
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.button,
+                        (!recipientForm.firstName.trim() || saving) &&
+                          styles.buttonDisabled,
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={() => void onSaveRecipientForm()}
+                      disabled={!recipientForm.firstName.trim() || saving}
+                      accessibilityRole="button"
+                      accessibilityLabel="Enregistrer le proche"
+                    >
+                      <Text style={styles.buttonLabel}>
+                        {saving ? 'Enregistrement…' : 'Enregistrer'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.secondaryButton,
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={() => {
+                        setRecipientFormMode('closed');
+                        setRecipientForm(EMPTY_FORM);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Annuler le formulaire proche"
+                    >
+                      <Text style={styles.secondaryLabel}>Annuler</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            ) : (
+              <Text style={styles.roleHint}>
+                Consultation seule — l’aidant principal gère les proches.
+              </Text>
             )}
           </View>
 
@@ -224,67 +500,73 @@ export function HouseholdScreen() {
             </Text>
           </View>
 
-          {inviteOpen ? (
-            <View style={styles.formCard}>
-              <Text style={styles.formTitle}>Inviter un aidant</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Nom complet"
-                placeholderTextColor={AidAmiTheme.colors.textMuted}
-                value={name}
-                onChangeText={setName}
-                accessibilityLabel="Nom de l'aidant"
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Email"
-                placeholderTextColor={AidAmiTheme.colors.textMuted}
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                accessibilityLabel="Email de l'aidant"
-              />
+          {canInvite ? (
+            inviteOpen ? (
+              <View style={styles.formCard}>
+                <Text style={styles.formTitle}>Inviter un aidant</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Nom complet"
+                  placeholderTextColor={AidAmiTheme.colors.textMuted}
+                  value={name}
+                  onChangeText={setName}
+                  accessibilityLabel="Nom de l'aidant"
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Email"
+                  placeholderTextColor={AidAmiTheme.colors.textMuted}
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  accessibilityLabel="Email de l'aidant"
+                />
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.button,
+                    (!name.trim() || !email.trim() || saving) &&
+                      styles.buttonDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => void onAddCaregiver()}
+                  disabled={!name.trim() || !email.trim() || saving}
+                  accessibilityRole="button"
+                  accessibilityLabel="Confirmer l'invitation"
+                >
+                  <Text style={styles.buttonLabel}>
+                    {saving ? 'Ajout…' : 'Confirmer'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => setInviteOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Annuler l'invitation"
+                >
+                  <Text style={styles.secondaryLabel}>Annuler</Text>
+                </Pressable>
+              </View>
+            ) : (
               <Pressable
                 style={({ pressed }) => [
                   styles.button,
-                  (!name.trim() || !email.trim() || saving) &&
-                    styles.buttonDisabled,
                   pressed && styles.pressed,
                 ]}
-                onPress={() => void onAddCaregiver()}
-                disabled={!name.trim() || !email.trim() || saving}
+                onPress={() => setInviteOpen(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Confirmer l'invitation"
+                accessibilityLabel="Inviter un aidant"
               >
-                <Text style={styles.buttonLabel}>
-                  {saving ? 'Ajout…' : 'Confirmer'}
-                </Text>
+                <Text style={styles.buttonLabel}>+ Inviter un aidant</Text>
               </Pressable>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.secondaryButton,
-                  pressed && styles.pressed,
-                ]}
-                onPress={() => setInviteOpen(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Annuler l'invitation"
-              >
-                <Text style={styles.secondaryLabel}>Annuler</Text>
-              </Pressable>
-            </View>
+            )
           ) : (
-            <Pressable
-              style={({ pressed }) => [
-                styles.button,
-                pressed && styles.pressed,
-              ]}
-              onPress={() => setInviteOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Inviter un aidant"
-            >
-              <Text style={styles.buttonLabel}>+ Inviter un aidant</Text>
-            </Pressable>
+            <Text style={styles.roleHint}>
+              Seul l’aidant principal peut inviter un autre aidant.
+            </Text>
           )}
         </>
       ) : null}
@@ -325,6 +607,67 @@ const styles = StyleSheet.create({
     fontSize: px(AidAmiTheme.typography.sizeCaption),
     color: AidAmiTheme.colors.textMuted,
     marginBottom: 10,
+  },
+  recipientActions: {
+    marginTop: 16,
+    gap: 8,
+  },
+  formCardInner: {
+    backgroundColor: AidAmiTheme.colors.surface,
+    borderRadius: px(AidAmiTheme.borderRadius.card),
+    padding: 14,
+    gap: 4,
+  },
+  formLabel: {
+    fontFamily: AidAmiTheme.typography.fontFamily,
+    fontSize: px(AidAmiTheme.typography.sizeCaption),
+    fontWeight: '600',
+    color: AidAmiTheme.colors.textMuted,
+    marginBottom: 6,
+    marginTop: 4,
+  },
+  notesInput: {
+    minHeight: 72,
+    paddingTop: 12,
+    textAlignVertical: 'top',
+  },
+  secondaryAction: {
+    minHeight: px(AidAmiTheme.touchTarget.minHeight),
+    borderRadius: px(AidAmiTheme.borderRadius.button),
+    borderWidth: 1,
+    borderColor: AidAmiTheme.colors.border,
+    backgroundColor: AidAmiTheme.colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  secondaryActionLabel: {
+    fontFamily: AidAmiTheme.typography.fontFamily,
+    fontSize: px(AidAmiTheme.typography.sizeBody),
+    fontWeight: '700',
+    color: AidAmiTheme.colors.primary,
+  },
+  dangerAction: {
+    minHeight: px(AidAmiTheme.touchTarget.minHeight),
+    borderRadius: px(AidAmiTheme.borderRadius.button),
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  dangerActionLabel: {
+    fontFamily: AidAmiTheme.typography.fontFamily,
+    fontSize: px(AidAmiTheme.typography.sizeBody),
+    fontWeight: '700',
+    color: AidAmiTheme.colors.emotionalRed,
+  },
+  roleHint: {
+    marginTop: 10,
+    fontFamily: AidAmiTheme.typography.fontFamily,
+    fontSize: px(AidAmiTheme.typography.sizeCaption),
+    color: AidAmiTheme.colors.textMuted,
+    lineHeight:
+      px(AidAmiTheme.typography.sizeCaption) *
+      AidAmiTheme.typography.lineHeight,
   },
   listCard: {
     backgroundColor: AidAmiTheme.colors.surface,

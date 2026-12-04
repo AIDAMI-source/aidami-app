@@ -8,6 +8,7 @@ import { getDatabase } from './database';
 import {
   ensureDemoCommunityPosts,
   ensureDemoRecipientsPerType,
+  ensureDemoRecipientsScale,
   seedIfEmpty,
   type SeedResult,
 } from './seed';
@@ -29,6 +30,7 @@ export type AppSession = {
 export async function getAppSession(): Promise<AppSession> {
   const seed = await seedIfEmpty();
   await ensureDemoRecipientsPerType(seed.householdId);
+  await ensureDemoRecipientsScale(seed.householdId);
   await ensureDemoCommunityPosts();
   const db = await getDatabase();
 
@@ -60,7 +62,9 @@ export async function getAppSession(): Promise<AppSession> {
   }
 
   const careRecipients = await db.getAllAsync<CareRecipient>(
-    `SELECT * FROM care_recipients WHERE household_id = ? ORDER BY first_name ASC`,
+    `SELECT * FROM care_recipients
+     WHERE household_id = ? AND deleted_at IS NULL
+     ORDER BY first_name ASC, last_name ASC`,
     household.id,
   );
   if (careRecipients.length === 0) {
