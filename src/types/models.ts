@@ -42,11 +42,15 @@ export type CareRecipient = {
   id: string;
   household_id: string;
   first_name: string;
+  /** Secondary identity (homonyms / établissement). */
+  last_name: string | null;
   profile_type: ProfileType;
   avatar_url: string | null;
   notes: string | null;
   created_at: SqliteTimestamp;
   updated_at: SqliteTimestamp;
+  /** Soft-delete (archive) ; null = actif. */
+  deleted_at: SqliteTimestamp | null;
 };
 
 export type Task = {

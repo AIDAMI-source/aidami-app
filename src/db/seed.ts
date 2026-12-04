@@ -27,6 +27,134 @@ export const DEMO_IDS = {
   communityReply1: 'demo-community-reply-1',
 } as const;
 
+type DemoRecipientSpec = {
+  id: string;
+  first_name: string;
+  last_name: string | null;
+  profile_type: CareRecipient['profile_type'];
+  notes: string;
+};
+
+/** Core 3 + optional scale-up to 15 (EXPO_PUBLIC_DEMO_RECIPIENTS=15). */
+const DEMO_RECIPIENT_SPECS: DemoRecipientSpec[] = [
+  {
+    id: DEMO_IDS.careRecipient,
+    first_name: 'Léa',
+    last_name: 'Martin',
+    profile_type: 'MIXED',
+    notes: 'Démo — Alzheimer + sensibilités sensorielles',
+  },
+  {
+    id: DEMO_IDS.careRecipientAlzheimer,
+    first_name: 'Paul',
+    last_name: 'Martin',
+    profile_type: 'ALZHEIMER',
+    notes: 'Démo — profil Alzheimer (mémoire)',
+  },
+  {
+    id: DEMO_IDS.careRecipientTsa,
+    first_name: 'Noah',
+    last_name: 'Bernard',
+    profile_type: 'TSA_TDAH',
+    notes: 'Démo — profil TSA / TDAH (comportements)',
+  },
+  {
+    id: 'demo-recipient-emma',
+    first_name: 'Emma',
+    last_name: 'Petit',
+    profile_type: 'ALZHEIMER',
+    notes: 'Démo scale — mémoire',
+  },
+  {
+    id: 'demo-recipient-lucas',
+    first_name: 'Lucas',
+    last_name: 'Moreau',
+    profile_type: 'TSA_TDAH',
+    notes: 'Démo scale — comportements',
+  },
+  {
+    id: 'demo-recipient-chloe',
+    first_name: 'Chloé',
+    last_name: 'Petit',
+    profile_type: 'MIXED',
+    notes: 'Démo scale — homonyme Petit',
+  },
+  {
+    id: 'demo-recipient-hugo',
+    first_name: 'Hugo',
+    last_name: 'Garcia',
+    profile_type: 'TSA_TDAH',
+    notes: 'Démo scale',
+  },
+  {
+    id: 'demo-recipient-ines',
+    first_name: 'Inès',
+    last_name: 'Leroy',
+    profile_type: 'ALZHEIMER',
+    notes: 'Démo scale',
+  },
+  {
+    id: 'demo-recipient-theo',
+    first_name: 'Théo',
+    last_name: 'Roux',
+    profile_type: 'MIXED',
+    notes: 'Démo scale',
+  },
+  {
+    id: 'demo-recipient-jade',
+    first_name: 'Jade',
+    last_name: 'Fournier',
+    profile_type: 'TSA_TDAH',
+    notes: 'Démo scale',
+  },
+  {
+    id: 'demo-recipient-louis',
+    first_name: 'Louis',
+    last_name: 'Girard',
+    profile_type: 'ALZHEIMER',
+    notes: 'Démo scale',
+  },
+  {
+    id: 'demo-recipient-manon',
+    first_name: 'Manon',
+    last_name: 'Bonnet',
+    profile_type: 'MIXED',
+    notes: 'Démo scale',
+  },
+  {
+    id: 'demo-recipient-arthur',
+    first_name: 'Arthur',
+    last_name: 'Dupont',
+    profile_type: 'TSA_TDAH',
+    notes: 'Démo scale',
+  },
+  {
+    id: 'demo-recipient-lea2',
+    first_name: 'Léa',
+    last_name: 'Moreau',
+    profile_type: 'ALZHEIMER',
+    notes: 'Démo scale — homonyme Léa',
+  },
+  {
+    id: 'demo-recipient-nina',
+    first_name: 'Nina',
+    last_name: 'Lambert',
+    profile_type: 'MIXED',
+    notes: 'Démo scale',
+  },
+];
+
+/**
+ * Target count for demo proches.
+ * - default / unset → 3 (foyer familial)
+ * - EXPO_PUBLIC_DEMO_RECIPIENTS=15 → 15 (tests phase association)
+ */
+export function getDemoRecipientsTargetCount(): number {
+  const raw = process.env.EXPO_PUBLIC_DEMO_RECIPIENTS?.trim();
+  if (raw === '15') return 15;
+  return 3;
+}
+
 export type SeedResult = {
   seeded: boolean;
   householdId: string;
@@ -81,7 +209,9 @@ export async function seedIfEmpty(): Promise<SeedResult> {
       : null;
     const recipient = household
       ? await db.getFirstAsync<CareRecipient>(
-          `SELECT * FROM care_recipients WHERE household_id = ? ORDER BY created_at ASC LIMIT 1`,
+          `SELECT * FROM care_recipients
+           WHERE household_id = ? AND deleted_at IS NULL
+           ORDER BY created_at ASC LIMIT 1`,
           household.id,
         )
       : null;
@@ -129,38 +259,20 @@ export async function seedIfEmpty(): Promise<SeedResult> {
     updated_at: now,
   };
 
-  const recipients: CareRecipient[] = [
-    {
-      id: DEMO_IDS.careRecipient,
+  const recipients: CareRecipient[] = DEMO_RECIPIENT_SPECS.slice(0, 3).map(
+    (spec) => ({
+      id: spec.id,
       household_id: household.id,
-      first_name: 'Léa',
-      profile_type: 'MIXED',
+      first_name: spec.first_name,
+      last_name: spec.last_name,
+      profile_type: spec.profile_type,
       avatar_url: null,
-      notes: 'Démo — Alzheimer + sensibilités sensorielles',
+      notes: spec.notes,
       created_at: now,
       updated_at: now,
-    },
-    {
-      id: DEMO_IDS.careRecipientAlzheimer,
-      household_id: household.id,
-      first_name: 'Paul',
-      profile_type: 'ALZHEIMER',
-      avatar_url: null,
-      notes: 'Démo — profil Alzheimer (mémoire)',
-      created_at: now,
-      updated_at: now,
-    },
-    {
-      id: DEMO_IDS.careRecipientTsa,
-      household_id: household.id,
-      first_name: 'Noah',
-      profile_type: 'TSA_TDAH',
-      avatar_url: null,
-      notes: 'Démo — profil TSA / TDAH (comportements)',
-      created_at: now,
-      updated_at: now,
-    },
-  ];
+      deleted_at: null,
+    }),
+  );
   const recipient = recipients[0];
 
   const breakfastAt = atLocalHour(today, 8, 0);
@@ -381,16 +493,18 @@ export async function seedIfEmpty(): Promise<SeedResult> {
     for (const proche of recipients) {
       await db.runAsync(
         `INSERT INTO care_recipients
-          (id, household_id, first_name, profile_type, avatar_url, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, household_id, first_name, last_name, profile_type, avatar_url, notes, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         proche.id,
         proche.household_id,
         proche.first_name,
+        proche.last_name,
         proche.profile_type,
         proche.avatar_url,
         proche.notes,
         proche.created_at,
         proche.updated_at,
+        proche.deleted_at,
       );
       await enqueueSync(db, 'care_recipients', proche.id, 'CREATE', proche);
     }
@@ -472,34 +586,6 @@ export async function seedIfEmpty(): Promise<SeedResult> {
     careRecipientId: recipient.id,
   };
 }
-
-type DemoRecipientSpec = {
-  id: string;
-  first_name: string;
-  profile_type: CareRecipient['profile_type'];
-  notes: string;
-};
-
-const DEMO_RECIPIENT_SPECS: DemoRecipientSpec[] = [
-  {
-    id: DEMO_IDS.careRecipient,
-    first_name: 'Léa',
-    profile_type: 'MIXED',
-    notes: 'Démo — Alzheimer + sensibilités sensorielles',
-  },
-  {
-    id: DEMO_IDS.careRecipientAlzheimer,
-    first_name: 'Paul',
-    profile_type: 'ALZHEIMER',
-    notes: 'Démo — profil Alzheimer (mémoire)',
-  },
-  {
-    id: DEMO_IDS.careRecipientTsa,
-    first_name: 'Noah',
-    profile_type: 'TSA_TDAH',
-    notes: 'Démo — profil TSA / TDAH (comportements)',
-  },
-];
 
 type DemoCommunityPostSpec = {
   id: string;
@@ -609,6 +695,44 @@ export async function ensureDemoCommunityPosts(): Promise<void> {
   });
 }
 
+async function insertDemoRecipient(
+  householdId: string,
+  spec: DemoRecipientSpec,
+): Promise<void> {
+  const now = nowIso();
+  const proche: CareRecipient = {
+    id: spec.id,
+    household_id: householdId,
+    first_name: spec.first_name,
+    last_name: spec.last_name,
+    profile_type: spec.profile_type,
+    avatar_url: null,
+    notes: spec.notes,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+  };
+  const db = await getDatabase();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT OR IGNORE INTO care_recipients
+        (id, household_id, first_name, last_name, profile_type, avatar_url, notes, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      proche.id,
+      proche.household_id,
+      proche.first_name,
+      proche.last_name,
+      proche.profile_type,
+      proche.avatar_url,
+      proche.notes,
+      proche.created_at,
+      proche.updated_at,
+      proche.deleted_at,
+    );
+    await enqueueSync(db, 'care_recipients', proche.id, 'CREATE', proche);
+  });
+}
+
 /**
  * Ensures the demo foyer has at least one proche per profile_type.
  * Safe to call on every launch; only inserts missing stable demo rows.
@@ -620,44 +744,41 @@ export async function ensureDemoRecipientsPerType(
 
   const db = await getDatabase();
   const existing = await db.getAllAsync<CareRecipient>(
-    `SELECT * FROM care_recipients WHERE household_id = ?`,
+    `SELECT * FROM care_recipients
+     WHERE household_id = ? AND deleted_at IS NULL`,
     householdId,
   );
   const byId = new Set(existing.map((row) => row.id));
   const typesPresent = new Set(existing.map((row) => row.profile_type));
-  const now = nowIso();
 
-  for (const spec of DEMO_RECIPIENT_SPECS) {
+  for (const spec of DEMO_RECIPIENT_SPECS.slice(0, 3)) {
     if (byId.has(spec.id)) continue;
     if (typesPresent.has(spec.profile_type)) continue;
-
-    const proche: CareRecipient = {
-      id: spec.id,
-      household_id: householdId,
-      first_name: spec.first_name,
-      profile_type: spec.profile_type,
-      avatar_url: null,
-      notes: spec.notes,
-      created_at: now,
-      updated_at: now,
-    };
-
-    await db.withTransactionAsync(async () => {
-      await db.runAsync(
-        `INSERT INTO care_recipients
-          (id, household_id, first_name, profile_type, avatar_url, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        proche.id,
-        proche.household_id,
-        proche.first_name,
-        proche.profile_type,
-        proche.avatar_url,
-        proche.notes,
-        proche.created_at,
-        proche.updated_at,
-      );
-      await enqueueSync(db, 'care_recipients', proche.id, 'CREATE', proche);
-    });
+    await insertDemoRecipient(householdId, spec);
     typesPresent.add(spec.profile_type);
+  }
+}
+
+/**
+ * When EXPO_PUBLIC_DEMO_RECIPIENTS=15, ensures the demo foyer has 15 proches
+ * for manual / EAS preview tests of the 5–15 phase.
+ */
+export async function ensureDemoRecipientsScale(
+  householdId: string,
+): Promise<void> {
+  if (householdId !== DEMO_IDS.household) return;
+  const target = getDemoRecipientsTargetCount();
+  if (target <= 3) return;
+
+  const db = await getDatabase();
+  const existing = await db.getAllAsync<CareRecipient>(
+    `SELECT * FROM care_recipients WHERE household_id = ?`,
+    householdId,
+  );
+  const byId = new Set(existing.map((row) => row.id));
+
+  for (const spec of DEMO_RECIPIENT_SPECS.slice(0, target)) {
+    if (byId.has(spec.id)) continue;
+    await insertDemoRecipient(householdId, spec);
   }
 }

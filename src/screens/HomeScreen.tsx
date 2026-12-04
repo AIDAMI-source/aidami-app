@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../auth';
 import {
+  canManageCareRecipients,
   getAppSession,
   initializeDatabase,
   setActiveCareRecipientId,
@@ -38,8 +39,8 @@ import {
   type FlushSyncResult,
 } from '../sync';
 import { AidAmiTheme, px } from '../theme/AidAmiTheme';
-import type { CareRecipient, ProfileType } from '../types/models';
-import { ProfileTypePicker } from '../ui';
+import type { CareRecipient, ProfileType, User } from '../types/models';
+import { careRecipientDisplayName, ProfileTypePicker } from '../ui';
 
 const MODULES: {
   key: ModuleKey;
@@ -141,9 +142,11 @@ export function HomeScreen() {
   const [syncing, setSyncing] = useState(false);
   const [lastFlush, setLastFlush] = useState<FlushSyncResult | null>(null);
   const [recipient, setRecipient] = useState<CareRecipient | null>(null);
+  const [activeUser, setActiveUser] = useState<User | null>(null);
   const [savingType, setSavingType] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const transportName = getSyncTransport().name;
+  const canManageProfile = canManageCareRecipients(activeUser);
 
   const refreshQueueDepth = useCallback(async () => {
     try {
@@ -158,6 +161,7 @@ export function HomeScreen() {
     try {
       const session = await getAppSession();
       setRecipient(session.careRecipient);
+      setActiveUser(session.activeUser);
       setProfileError(null);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : String(err));
@@ -194,7 +198,14 @@ export function HomeScreen() {
   );
 
   const onChangeProfileType = async (type: ProfileType) => {
-    if (!recipient || savingType || type === recipient.profile_type) return;
+    if (
+      !recipient ||
+      !canManageProfile ||
+      savingType ||
+      type === recipient.profile_type
+    ) {
+      return;
+    }
     setSavingType(true);
     try {
       const updated = await updateCareRecipient(recipient.id, {
@@ -266,10 +277,12 @@ export function HomeScreen() {
             styles.profileCard,
             { backgroundColor: profileSectionTint(recipient.profile_type) },
           ]}
-          accessibilityLabel={`Proche actif ${recipient.first_name}, profil ${PROFILE_TYPE_LABELS[recipient.profile_type]}`}
+          accessibilityLabel={`Proche actif ${careRecipientDisplayName(recipient)}, profil ${PROFILE_TYPE_LABELS[recipient.profile_type]}`}
         >
           <Text style={styles.statusTitle}>Proche accompagné</Text>
-          <Text style={styles.profileName}>{recipient.first_name}</Text>
+          <Text style={styles.profileName}>
+            {careRecipientDisplayName(recipient)}
+          </Text>
           <Text style={styles.profileMeta}>
             Profil actuel : {PROFILE_TYPE_LABELS[recipient.profile_type]}
           </Text>
@@ -280,8 +293,13 @@ export function HomeScreen() {
           <ProfileTypePicker
             selected={recipient.profile_type}
             onSelect={(type) => void onChangeProfileType(type)}
-            disabled={savingType}
+            disabled={savingType || !canManageProfile}
           />
+          {!canManageProfile ? (
+            <Text style={styles.guidance}>
+              Seul l’aidant principal peut modifier le type de profil.
+            </Text>
+          ) : null}
           <Pressable
             style={({ pressed }) => [
               styles.foyerLink,

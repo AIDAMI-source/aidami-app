@@ -37,7 +37,7 @@ import {
 import { PROFILE_TYPE_LABELS } from '../../profile';
 import type { AdviceMessage, CareRecipient, ProfileType } from '../../types/models';
 import { AidAmiTheme, px } from '../../theme/AidAmiTheme';
-import { ScreenHeader, SectionHeader } from '../../ui';
+import { careRecipientDisplayName, ScreenHeader, SectionHeader } from '../../ui';
 
 const WELCOME_ASSISTANT =
   'Bonjour. Décrivez ce que vous vivez avec votre proche — inquiétude, surcharge, confusion, fatigue… Je vous proposerai des pistes concrètes et bienveillantes.';
@@ -188,7 +188,7 @@ export function ConseilsScreen() {
   const annexGroups = annexLinkGroupsForProfile(profileType);
 
   const subtitle = recipient
-    ? `Pour ${recipient.first_name} · ${PROFILE_TYPE_LABELS[recipient.profile_type]}`
+    ? `Pour ${careRecipientDisplayName(recipient)} · ${PROFILE_TYPE_LABELS[recipient.profile_type]}`
     : 'Soutien pour l’aidant';
 
   return (

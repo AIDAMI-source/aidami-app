@@ -32,11 +32,13 @@ CREATE TABLE IF NOT EXISTS care_recipients (
     id TEXT PRIMARY KEY,
     household_id TEXT NOT NULL,
     first_name TEXT NOT NULL,
+    last_name TEXT,
     profile_type TEXT CHECK(profile_type IN ('ALZHEIMER', 'TSA_TDAH', 'MIXED')) NOT NULL,
     avatar_url TEXT,
     notes TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    deleted_at TEXT,
     FOREIGN KEY (household_id) REFERENCES households(id)
 );
 
@@ -137,6 +139,16 @@ CREATE TABLE IF NOT EXISTS sync_queue (
     last_error TEXT,
     next_attempt_at TEXT
 );
+
+-- Index pour listes foyer / modules (phase 5–15 proches)
+CREATE INDEX IF NOT EXISTS idx_care_recipients_household_id
+  ON care_recipients(household_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_care_recipient_id
+  ON tasks(care_recipient_id);
+CREATE INDEX IF NOT EXISTS idx_behavior_logs_care_recipient_id
+  ON behavior_logs(care_recipient_id);
+CREATE INDEX IF NOT EXISTS idx_memory_items_care_recipient_id
+  ON memory_items(care_recipient_id);
 `;
 
 export const EXPECTED_TABLES = [

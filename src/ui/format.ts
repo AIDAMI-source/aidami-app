@@ -1,3 +1,13 @@
+/** Display name for a proche (prénom + nom si présent). */
+export function careRecipientDisplayName(recipient: {
+  first_name: string;
+  last_name?: string | null;
+}): string {
+  const first = recipient.first_name.trim();
+  const last = recipient.last_name?.trim();
+  return last ? `${first} ${last}` : first;
+}
+
 /**
  * Privacy-safe caregiver label for Communauté.
  * Shows first name only — never email. Falls back to « Aidant ».
